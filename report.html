@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>학습 결과 보기 — 문법 연습장</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
+<link rel="stylesheet" href="style.css">
+<style>
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { padding: 8px 6px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: 12.5px; }
+  td.num { text-align: right; white-space: nowrap; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; }
+  .row input, .row select { padding: 10px 12px; border-radius: 10px; border: 1.5px solid var(--line); font: inherit; }
+  .err { color: var(--bad); margin-top: 10px; }
+  .wa { color: var(--bad); font-size: 13px; }
+</style>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="./" style="text-decoration:none;color:inherit"><span class="logo">G</span><div><b>문법 연습장</b><small>선생님·보호자용 결과</small></div></a>
+</header>
+<main>
+  <h1>📊 학습 결과</h1>
+  <p class="lead">관리 키를 입력하면 학생별 기록을 볼 수 있다.</p>
+  <div class="card">
+    <div class="row">
+      <input id="key" type="password" placeholder="관리 키" style="flex:1;min-width:140px">
+      <select id="who"><option value="">전체 학생</option></select>
+      <button class="btn" id="load">불러오기</button>
+    </div>
+    <div class="err" id="err"></div>
+  </div>
+  <div id="out"></div>
+</main>
+<script src="config.js"></script>
+<script src="db.js"></script>
+<script src="questions.js"></script>
+<script>
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = t => new Date(t).toLocaleString('ko-KR', { month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit' });
+const $key = document.getElementById('key'), $who = document.getElementById('who');
+$key.value = sessionStorage.getItem('gp_key') || '';
+const qText = id => { const i = BANK[id]; if (!i) return id; return (i.s || i.q || '').replace(/\[(that)\]/i, '‹$1›') + (i.v ? ` (${i.v})` : ''); };
+
+async function load() {
+  const err = document.getElementById('err'); err.textContent = '';
+  try {
+    const d = await DB.rpc('get_report', { p_key: $key.value.trim(), p_student: $who.value || null });
+    sessionStorage.setItem('gp_key', $key.value.trim());
+    const cur = $who.value;
+    $who.innerHTML = '<option value="">전체 학생</option>' + d.students.map(s => `<option ${s.student_name === cur ? 'selected' : ''}>${esc(s.student_name)}</option>`).join('');
+    render(d);
+  } catch (e) { err.textContent = '불러오지 못했다: ' + (String(e.message).includes('invalid key') ? '관리 키가 맞지 않는다.' : e.message); }
+}
+
+function render(d) {
+  const out = document.getElementById('out');
+  out.innerHTML = `
+    <h2>학생 (${d.students.length}명)</h2>
+    <div class="card"><table><tr><th>이름</th><th>풀이 수</th><th>정답률</th><th>마지막 학습</th></tr>
+      ${d.students.map(s => `<tr><td>${esc(s.student_name)}</td><td class="num">${s.attempts}</td><td class="num">${Math.round(s.correct / s.attempts * 100)}%</td><td>${fmt(s.last_at)}</td></tr>`).join('') || '<tr><td colspan=4>아직 기록이 없다.</td></tr>'}
+    </table><p class="howto">풀이 수에는 어법 고치기의 재도전 제출도 포함된다.</p></div>
+
+    <h2>유형별 정답률 ${$who.value ? '— ' + esc($who.value) : ''}</h2>
+    <div class="card">${d.by_category.map(c => `
+      <div class="catrow"><span>${esc(c.category)}</span><div class="bar"><i style="width:${c.rate}%"></i></div><span>${c.rate}%</span></div>`).join('') || '기록 없음'}</div>
+
+    <h2>많이 틀린 문항</h2>
+    <div class="card"><table><tr><th>문항</th><th>오답</th></tr>
+      ${d.top_wrong.map(w => `<tr><td>${esc(qText(w.question_id))}<div class="wa">최근 오답: ${(w.recent_wrong_answers || []).map(esc).join(' | ')}</div></td><td class="num">${w.wrong}/${w.n}</td></tr>`).join('') || '<tr><td colspan=2>없음</td></tr>'}
+    </table></div>
+
+    <h2>최근 세션</h2>
+    <div class="card"><table><tr><th>시각</th><th>이름</th><th>유형</th><th>점수</th><th>시간</th></tr>
+      ${d.sessions.map(s => `<tr><td>${fmt(s.created_at)}</td><td>${esc(s.student_name)}</td><td>${esc((MODES[s.mode] || {}).title || s.mode)}</td><td class="num">${s.correct}/${s.total}</td><td class="num">${Math.round((s.duration_sec || 0) / 60)}분</td></tr>`).join('') || '<tr><td colspan=5>없음</td></tr>'}
+    </table></div>`;
+}
+document.getElementById('load').onclick = load;
+$who.onchange = load;
+$key.onkeydown = e => { if (e.key === 'Enter') load(); };
+if ($key.value) load();
+</script>
+</body>
+</html>
